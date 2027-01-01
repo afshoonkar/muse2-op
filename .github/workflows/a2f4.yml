@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
-      REPO_ORIGIN: https://github.com/afshoonkar/h-dashboard.git
+      REPO_ORIGIN: https://github.com/afshoonkar/h-dashboard-core.git
       WF_NAME: a2f4
       OPENCODE_MODELS: ${{ vars.OPENCODE_DEFAULT_MODELS }}
       NINE_ROUTER_API_KEY: ${{ secrets.HERMES_CUSTOM_API_KEY }}
@@ -99,7 +99,7 @@ jobs:
           echo 'INITIAL_PASSWORD="muse-af"' | sudo tee -a /etc/environment
 
           # CodeGraph CLI — installed here, the first step where npm is on PATH.
-          # It indexes h-dashboard in step 10b; the /usr/local/bin symlink
+          # It indexes h-dashboard-core in step 10b; the /usr/local/bin symlink
           # keeps the plain `codegraph` command available in every shell.
           npm install -g @colbymchenry/codegraph
           if [ -x ~/.npm-global/bin/codegraph ]; then
@@ -166,7 +166,7 @@ jobs:
           echo "  🌐 Web : http://$TS_IP:8000  (Laravel)"
           echo "  🔀 9Router: http://$TS_IP:20128  (dashboard)"
           echo "  🤖 OpenCode: http://$TS_IP:4096  (fixed password muse-af, tailnet only)"
-          echo "  💾 Project: /home/runner/h-dashboard"
+          echo "  💾 Project: /home/runner/h-dashboard-core"
           echo "  🌍 Exit Node: Enabled (advertise-exit-node)"
           echo "=================================================="
 
@@ -180,54 +180,54 @@ jobs:
           gh auth status
           echo "✅ GitHub CLI authenticated as: $(gh api user -q .login)"
 
-      - name: 7. Clone / sync h-dashboard and create branch
+      - name: 7. Clone / sync h-dashboard-core and create branch
         env:
           GH_TOKEN: ${{ secrets.MY_PAT }}
         run: |
           cd /home/runner
-          if [ ! -d h-dashboard ]; then
+          if [ ! -d h-dashboard-core ]; then
             git clone "$REPO_ORIGIN"
           fi
-          cd h-dashboard
+          cd h-dashboard-core
 
           # Set git identity for commits
           git config user.name "afshoonkar"
           git config user.email "afshoonkar@users.noreply.github.com"
 
-          # Fetch latest origin/beta
-          git fetch origin beta
+          # Fetch latest origin/feat/core-cleanup (core PR #1 branch; main is still empty)
+          git fetch origin feat/core-cleanup || true
 
-          # Sync the fork's beta from upstream (asgarimehdi/h-dashboard)
-          # BEFORE branching: this fork's beta usually lags upstream, so
-          # branching from origin/beta alone would boot stale code. Mirror
-          # upstream/beta onto the fork, then branch from the freshly
-          # synced origin/beta. If the push to the fork fails (e.g. this
+          # Sync the fork's feat/core-cleanup from upstream (asgarimehdi/h-dashboard-core)
+          # BEFORE branching: this fork's feat/core-cleanup usually lags upstream, so
+          # branching from origin/feat/core-cleanup alone would boot stale code. Mirror
+          # upstream/feat/core-cleanup onto the fork, then branch from the freshly
+          # synced origin/feat/core-cleanup. If the push to the fork fails (e.g. this
           # token cannot push there), do NOT fail the boot and do NOT
-          # silently keep the stale beta either: warn loudly and branch
-          # from upstream/beta for this run instead.
-          UPSTREAM_REPO="https://github.com/asgarimehdi/h-dashboard.git"
-          BASE_REF="origin/beta"
+          # silently keep the stale branch either: warn loudly and branch
+          # from upstream/feat/core-cleanup for this run instead.
+          UPSTREAM_REPO="https://github.com/asgarimehdi/h-dashboard-core.git"
+          BASE_REF="origin/feat/core-cleanup"
           if [ "$REPO_ORIGIN" = "$UPSTREAM_REPO" ]; then
-            echo "ℹ️ REPO_ORIGIN is upstream itself — fork beta sync skipped"
+            echo "ℹ️ REPO_ORIGIN is upstream itself — fork branch sync skipped"
           else
             git remote get-url upstream >/dev/null 2>&1 \
               || git remote add upstream "$UPSTREAM_REPO"
-            if git fetch upstream beta; then
-              git checkout -B beta upstream/beta
+            if git fetch upstream feat/core-cleanup; then
+              git checkout -B feat/core-cleanup upstream/feat/core-cleanup
               git remote set-url origin "$(printf '%s' "$REPO_ORIGIN" | sed "s#^https://#https://x-access-token:${GH_TOKEN}@#")"
-              if git push origin beta; then
-                git fetch origin beta
-                echo "✅ Fork beta synced from upstream asgarimehdi/h-dashboard"
+              if git push origin feat/core-cleanup; then
+                git fetch origin feat/core-cleanup
+                echo "✅ Fork feat/core-cleanup synced from upstream asgarimehdi/h-dashboard-core"
               else
-                echo "⚠️⚠️ WARNING: could not push the synced beta to the fork — branching from upstream/beta for this run; the fork's beta stays stale"
-                BASE_REF="upstream/beta"
+                echo "⚠️⚠️ WARNING: could not push the synced feat/core-cleanup to the fork — branching from upstream/feat/core-cleanup for this run; the fork's branch stays stale"
+                BASE_REF="upstream/feat/core-cleanup"
               fi
             else
-              echo "⚠️⚠️ WARNING: could not fetch upstream beta — branching from origin/beta (possibly stale) for this run"
+              echo "⚠️⚠️ WARNING: could not fetch upstream feat/core-cleanup — branching from origin/feat/core-cleanup (possibly stale) for this run"
             fi
           fi
 
-          # Create / reset WF_NAME branch from the synced beta
+          # Create / reset WF_NAME branch from the synced feat/core-cleanup
           git checkout -B "${WF_NAME}" "$BASE_REF"
           echo "✅ Branch ${WF_NAME} created/reset from $BASE_REF"
 
@@ -235,7 +235,7 @@ jobs:
 
           # .hermes.md is not wanted — AGENTS.md is the authoritative instruction
           # file. Drop it from the checkout and from the index (without touching
-          # beta), then exclude it so `git status` stays clean.
+          # feat/core-cleanup), then exclude it so `git status` stays clean.
           if git ls-files --error-unmatch .hermes.md >/dev/null 2>&1; then
             git rm -q --cached .hermes.md
           fi
@@ -246,13 +246,13 @@ jobs:
 
       - name: 8. Start Docker Compose (PostgreSQL)
         run: |
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           docker compose -f docker-compose-pgsql-.yml up -d
           echo '✅ Docker Compose started'
 
       - name: 9. Composer, NPM, Optimize, Migrate & Seed
         run: |
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           composer install --no-interaction
           npm update
           # APP_KEY: step 7 re-copies the tracked .env template over .env on every
@@ -271,7 +271,7 @@ jobs:
 
       - name: 10. Build frontend assets
         run: |
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           if ! npm run build; then
             # npm's optional-dependencies bug (npm/cli#4828): after the
             # `npm update` in step 9, the platform binding
@@ -288,13 +288,13 @@ jobs:
           fi
           echo '✅ Frontend assets built'
 
-      - name: 10b. Index h-dashboard with CodeGraph
+      - name: 10b. Index h-dashboard-core with CodeGraph
         run: |
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           if [ -x /usr/local/bin/codegraph ]; then
             CODEGRAPH_TELEMETRY=0 codegraph init .
             CODEGRAPH_TELEMETRY=0 codegraph status .
-            echo '✅ CodeGraph index built for h-dashboard'
+            echo '✅ CodeGraph index built for h-dashboard-core'
           else
             echo '⚠️ CodeGraph not on PATH — skipping index'
           fi
@@ -648,9 +648,9 @@ jobs:
           echo '✅ MCP environment prepared (GitHub token exported for opencode serve)'
 
           # 3b. The laravel-boost MCP runs `php artisan boost:mcp` inside
-          #     h-dashboard; the package used to be composer-required by the
+          #     h-dashboard-core; the package used to be composer-required by the
           #     old Hermes step, so ensure it here (no-op if already there).
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           if php artisan list 2>/dev/null | grep -q 'boost:mcp'; then
             echo '✅ Laravel Boost present (boost:mcp available)'
           else
@@ -861,7 +861,7 @@ jobs:
           mcp.update({
               "laravel-boost": {
                   "type": "local",
-                  "command": ["bash", "-c", "cd /home/runner/h-dashboard && exec php artisan boost:mcp"],
+                  "command": ["bash", "-c", "cd /home/runner/h-dashboard-core && exec php artisan boost:mcp"],
                   "enabled": True,
                   "timeout": 30000,
               },
@@ -1049,7 +1049,7 @@ jobs:
           # 5. Start opencode serve in the background on 0.0.0.0:4096 so it
           #    is reachable over Tailscale. Fixed password muse-af (not a
           #    secret, muse-op af fleet); access is tailnet-only.
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           nohup opencode serve --hostname 0.0.0.0 --port 4096 > /tmp/opencode.log 2>&1 &
           sleep 6
           if curl -fsS -u "opencode:${OPENCODE_SERVER_PASSWORD}" http://localhost:4096/api/info > /dev/null 2>&1; then
@@ -1060,7 +1060,7 @@ jobs:
 
       - name: 14. Start Laravel Development Server
         run: |
-          cd /home/runner/h-dashboard
+          cd /home/runner/h-dashboard-core
           nohup php artisan serve --host=0.0.0.0 > /dev/null 2>&1 &
           echo '✅ Laravel server started on port 8000'
 
